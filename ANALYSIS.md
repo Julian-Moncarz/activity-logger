@@ -14,9 +14,14 @@ How to analyze the Activity Logger's logs: the rules any analysis must follow, a
   Code) and `Design` (Claude Design). The conversation or project name is never in the
   title. To tell what a stretch of `Claude` time was for, match its timestamps against
   Claude Code transcripts in `~/.claude/projects/<cwd-slug>/*.jsonl` (each line has a
-  `timestamp`). The project folder (cwd) is the best signal: `-Users-julianmoncarz-kairos-monorepo`
-  is Kairos work, `-Users-julianmoncarz-repos-TAISI-website` is TAISI, `-Users-julianmoncarz-school`
-  is school, and `-Users-julianmoncarz` (home) is usually personal setup and tooling.
+  `timestamp`). Since 2026-11-29 each session is labelled from his own typed messages, not its
+  folder, since personal sessions often run in the Kairos folder (a party game and room design
+  counted as 6.8 h of Kairos work in one week). ledger.py matches each segment to the session he
+  typed in most recently and labels it kairos, personal, play, school or tooling with a cheap
+  model call, cached by session id in
+  `~/personal-tools/data/life-improvement-brief/claude_session_labels.json`. The folder is only the
+  fallback: `-Users-julianmoncarz-kairos-*` Kairos, `-Users-julianmoncarz-repos-*` side projects,
+  `-Users-julianmoncarz-school` school, and home or `personal-tools` his own tooling.
   Claude chats in Chrome (`claude.ai`) do carry the chat name in the tab title.
 - **Claude Design (`window_title == "Design"`) can't be attributed to a project from the
   log.** Ask Julian, or look at what preview URLs were open in Chrome around the same
