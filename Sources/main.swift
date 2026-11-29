@@ -6,7 +6,7 @@ import CoreGraphics
 // JSONL segments in ~/personal-tools/data/activity-logger/YYYY-MM-DD.jsonl. No analysis, no filtering.
 //
 // Each line is one segment: a stretch of time where the status, frontmost app,
-// window title and (for Chrome) tab URL/title all stayed the same.
+// window title and (for Chrome and Brave) tab URL/title all stayed the same.
 
 // MARK: - Configuration
 
@@ -19,7 +19,11 @@ enum Config {
     static let pollInterval: TimeInterval = 1
     /// Long unchanged segments are split so a crash loses at most this much.
     static let maxSegment: TimeInterval = 300
-    static let chromeBundle = "com.google.Chrome"
+    // Chromium browsers that share Chrome's AppleScript dictionary, by bundle ID.
+    static let chromiumBrowsers = [
+        "com.google.Chrome": "Google Chrome",
+        "com.brave.Browser": "Brave Browser",
+    ]
     static let loggerVersion = "1.0"
 }
 
@@ -66,7 +70,7 @@ final class ActivityLogger {
     private var locked = false
     private var asleepSince: Date?
     private var timer: Timer?
-    private var chromeScript: NSAppleScript?
+    private var chromeScripts: [String: NSAppleScript] = [:]
 
     func start() {
         try? FileManager.default.createDirectory(at: Config.logDir, withIntermediateDirectories: true)
@@ -150,8 +154,8 @@ final class ActivityLogger {
         if let pid = front?.processIdentifier {
             snap.windowTitle = focusedWindowTitle(pid: pid)
         }
-        if front?.bundleIdentifier == Config.chromeBundle {
-            let tab = chromeActiveTab()
+        if let bid = front?.bundleIdentifier, let browser = Config.chromiumBrowsers[bid] {
+            let tab = chromeActiveTab(browser)
             snap.url = tab?.url
             snap.tabTitle = tab?.title
         }
@@ -176,17 +180,17 @@ final class ActivityLogger {
         return title
     }
 
-    private func chromeActiveTab() -> (url: String, title: String)? {
-        if chromeScript == nil {
-            chromeScript = NSAppleScript(source: """
-            tell application "Google Chrome"
+    private func chromeActiveTab(_ browser: String) -> (url: String, title: String)? {
+        if chromeScripts[browser] == nil {
+            chromeScripts[browser] = NSAppleScript(source: """
+            tell application "\(browser)"
                 if (count of windows) is 0 then return {"", ""}
                 set t to active tab of front window
                 return {URL of t, title of t}
             end tell
             """)
         }
-        guard let script = chromeScript else { return nil }
+        guard let script = chromeScripts[browser] else { return nil }
         var error: NSDictionary?
         let result = script.executeAndReturnError(&error)
         if error != nil || result.numberOfItems < 2 { return nil }
