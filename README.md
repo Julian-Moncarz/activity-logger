@@ -1,6 +1,6 @@
 # Activity Logger
 
-A tiny macOS app that logs what's in front of you (app, window title, Chrome tab) to
+A tiny macOS app that logs what's in front of you (app, window title, Chrome or Brave tab) to
 `~/personal-tools/data/activity-logger/YYYY-MM-DD.jsonl`. Raw data only, for analyzing later (for example by
 pasting a week of logs into Claude).
 
@@ -14,7 +14,7 @@ cd activity-logger && ./install.sh
 ```
 
 Then allow **Accessibility** when prompted (for window titles), and click OK when asked to
-let it control Chrome (for tab URLs). It starts at login.
+let it control Chrome or Brave (for tab URLs). It starts at login.
 
 Uninstall with `./uninstall.sh` (your logs are kept).
 
