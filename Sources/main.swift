@@ -44,6 +44,24 @@ let dayFormatter: DateFormatter = {
     return f
 }()
 
+/// Re-reads the Mac's time zone before each write. TimeZone.current is cached for the life of the
+/// process, so without this a logger kept writing Eastern times after the Mac
+/// moved to Pacific (2026-11-14 to 2026-11-30).
+func syncTimeZone() {
+    NSTimeZone.resetSystemTimeZone()
+    let tz = TimeZone.current
+    if isoFormatter.timeZone != tz {
+        isoFormatter.timeZone = tz
+        dayFormatter.timeZone = tz
+    }
+}
+
+/// An ISO 8601 timestamp in the Mac's current time zone.
+func iso(_ d: Date) -> String {
+    syncTimeZone()
+    return isoFormatter.string(from: d)
+}
+
 func orNull(_ s: String?) -> Any { s ?? NSNull() }
 
 /// Seconds rounded to 0.1, as a decimal so JSON prints 1.9 rather than 1.8999999999999999.
@@ -214,8 +232,8 @@ final class ActivityLogger {
         guard duration > 0.05 else { return }
         writeRow([
             "type": "segment",
-            "start": isoFormatter.string(from: segmentStart),
-            "end": isoFormatter.string(from: end),
+            "start": iso(segmentStart),
+            "end": iso(end),
             "duration_s": seconds(duration),
             "status": cur.status,
             "app": orNull(cur.app),
@@ -237,8 +255,8 @@ final class ActivityLogger {
         if let since = asleepSince {
             writeRow([
                 "type": "segment",
-                "start": isoFormatter.string(from: since),
-                "end": isoFormatter.string(from: now),
+                "start": iso(since),
+                "end": iso(now),
                 "duration_s": seconds(now.timeIntervalSince(since)),
                 "status": "asleep",
                 "app": NSNull(), "bundle_id": NSNull(), "window_title": NSNull(),
@@ -258,12 +276,13 @@ final class ActivityLogger {
 
     private func writeMarker(_ type: String, extra: [String: Any]) {
         let now = Date()
-        var row: [String: Any] = ["type": type, "start": isoFormatter.string(from: now)]
+        var row: [String: Any] = ["type": type, "start": iso(now)]
         for (k, v) in extra { row[k] = v }
         writeRow(row, day: now)
     }
 
     private func writeRow(_ row: [String: Any], day: Date) {
+        syncTimeZone()
         let file = Config.logDir.appendingPathComponent(dayFormatter.string(from: day) + ".jsonl")
         guard var data = try? JSONSerialization.data(withJSONObject: row,
                                                      options: [.sortedKeys, .withoutEscapingSlashes]) else { return }

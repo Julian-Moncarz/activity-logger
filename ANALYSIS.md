@@ -43,6 +43,10 @@ How to analyze the Activity Logger's logs: the rules any analysis must follow, a
   `/Library/Application Support/Cold Turkey/data-app.db` (table `settings`, a hex string:
   drop the 5-char `CTB17` prefix, then subtract 17 from each byte to get JSON). Read it
   read-only (`sqlite3 -readonly`). It explains the hard stop around 21:00 most days.
+- **Rows from 2026-11-14 to 2026-11-30 14:17 Pacific are in Eastern time (`-05:00`)** (2026-11-30).
+  The logger cached the time zone at launch and kept it after the Mac moved to Pacific,
+  so those days' files also start at 21:00 Pacific the evening before. Convert to Pacific before
+  reporting a time from them. Since 2026-11-30 the logger re-reads the time zone on every write.
 - **Ignore anything in front for 1 second or less** (Julian, 2026-10-24). A sub-second
   segment (Slack flashing before App Gate quits it, a tab passed through) is not an open, a
   switch or a block on the timeline. This took 8 to 10 switches an hour off every week.
