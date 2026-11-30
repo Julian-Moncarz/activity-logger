@@ -23,6 +23,6 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Activity Logger reads the active Chrome tab's URL and title to log what you were doing.</string>
+	<string>Activity Logger reads the active Chrome or Brave tab's URL and title to log what you were doing.</string>
 </dict>
 </plist>
