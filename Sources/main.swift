@@ -6,7 +6,8 @@ import CoreGraphics
 // JSONL segments in ~/personal-tools/data/activity-logger/YYYY-MM-DD.jsonl. No analysis, no filtering.
 //
 // Each line is one segment: a stretch of time where the status, frontmost app,
-// window title and (for Chrome and Brave) tab URL/title all stayed the same.
+// window title and (for Chrome and Brave) tab URL/title all stayed the same. For the Claude
+// app, url and tab_title hold the open session's URL and title.
 
 // MARK: - Configuration
 
@@ -24,7 +25,9 @@ enum Config {
         "com.google.Chrome": "Google Chrome",
         "com.brave.Browser": "Brave Browser",
     ]
-    static let loggerVersion = "1.0"
+    /// The Claude desktop app. Its open session is logged as url and tab_title.
+    static let claudeBundleID = "com.anthropic.claudefordesktop"
+    static let loggerVersion = "1.2"
 }
 
 // MARK: - Formatting helpers
@@ -97,6 +100,9 @@ final class ActivityLogger {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         let trusted = AXIsProcessTrustedWithOptions(opts)
         writeMarker("logger_start", extra: ["accessibility_granted": trusted, "version": Config.loggerVersion])
+        // Default timeout for every accessibility call, so a hung app can't stall the loop
+        // for the system default of about 6 s per call.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
 
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
@@ -176,8 +182,109 @@ final class ActivityLogger {
             let tab = chromeActiveTab(browser)
             snap.url = tab?.url
             snap.tabTitle = tab?.title
+        } else if front?.bundleIdentifier == Config.claudeBundleID, let pid = front?.processIdentifier {
+            let s = claudeOpenSession(pid: pid)
+            snap.url = s?.url
+            snap.tabTitle = s?.title
         }
         return snap
+    }
+
+    // The Claude app's window title is always "Claude". The page inside it names the open
+    // session (title "ANT204 SLC Stage 4 final paper - Claude Code") and its URL holds the
+    // session ID (".../epitaxy/local_<id>"). Added 2026-12-13 so Claude time can be split
+    // by session. A window can hold more than one web area (a file preview pane, a second
+    // session in split view), so only a claude.ai one counts, and the one holding keyboard
+    // focus wins.
+    private var claudePid: pid_t = 0
+    private var claudeWebArea: AXUIElement?
+    private var claudeWindow: AXUIElement?
+    private var claudeWalkFailed: (window: AXUIElement, at: Date)?
+    private var lastClaude: (pid: pid_t, url: String, title: String, at: Date)?
+
+    private func axString(_ e: AXUIElement, _ attr: String) -> String? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(e, attr as CFString, &ref) == .success, let v = ref else { return nil }
+        if let s = v as? String { return s }
+        if let u = v as? URL { return u.absoluteString }
+        return nil
+    }
+
+    private func axElement(_ e: AXUIElement, _ attr: String) -> AXUIElement? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(e, attr as CFString, &ref) == .success,
+              let v = ref, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return (v as! AXUIElement)
+    }
+
+    /// (url, title) if e is the web area of a Claude session page.
+    private func sessionArea(_ e: AXUIElement) -> (url: String, title: String)? {
+        guard axString(e, kAXRoleAttribute) == "AXWebArea",
+              let url = axString(e, "AXURL"), url.hasPrefix("https://claude.ai/") else { return nil }
+        return (url, axString(e, kAXTitleAttribute) ?? "")
+    }
+
+    private func claudeOpenSession(pid: pid_t) -> (url: String, title: String)? {
+        if let r = claudeLookup(pid: pid) {
+            lastClaude = (pid, r.url, r.title, Date())
+            return r
+        }
+        // Ride out a brief failed read (the page busy) rather than split the segment.
+        if let l = lastClaude, l.pid == pid, Date().timeIntervalSince(l.at) < 5 { return (l.url, l.title) }
+        return nil
+    }
+
+    private func claudeLookup(pid: pid_t) -> (url: String, title: String)? {
+        let appEl = AXUIElementCreateApplication(pid)
+        if pid != claudePid {
+            claudePid = pid
+            claudeWebArea = nil
+            claudeWindow = nil
+            claudeWalkFailed = nil
+            // Electron builds its accessibility tree only once a client asks for it.
+            AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        }
+        guard let win = axElement(appEl, kAXFocusedWindowAttribute) else { return nil }
+
+        // 1. Walk up from the element with keyboard focus (right pane in split view).
+        if var e = axElement(appEl, kAXFocusedUIElementAttribute) {
+            for _ in 0..<40 {
+                if let r = sessionArea(e) {
+                    claudeWebArea = e
+                    claudeWindow = win
+                    return r
+                }
+                guard let p = axElement(e, kAXParentAttribute) else { break }
+                e = p
+            }
+        }
+        // 2. The web area found last time, if it is still in this window and still a session.
+        if let wa = claudeWebArea, let cw = claudeWindow, CFEqual(cw, win), let r = sessionArea(wa) {
+            return r
+        }
+        claudeWebArea = nil
+        // 3. Search the window, at most every 10 s per window when nothing is found.
+        if let f = claudeWalkFailed, CFEqual(f.window, win), Date().timeIntervalSince(f.at) < 10 { return nil }
+        let deadline = Date().addingTimeInterval(0.3)
+        var queue: [AXUIElement] = [win]
+        var visited = 0
+        while !queue.isEmpty && visited < 400 && Date() < deadline {
+            let e = queue.removeFirst()
+            visited += 1
+            if let r = sessionArea(e) {
+                claudeWebArea = e
+                claudeWindow = win
+                claudeWalkFailed = nil
+                return r
+            }
+            var kids: CFTypeRef?
+            if AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &kids) == .success,
+               let arr = kids as? [AXUIElement] {
+                queue.append(contentsOf: arr)
+            }
+        }
+        claudeWalkFailed = (win, Date())
+        return nil
     }
 
     private func idleSeconds() -> TimeInterval {

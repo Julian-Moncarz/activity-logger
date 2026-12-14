@@ -40,6 +40,11 @@ cat > "$PLIST" <<PLIST
 </plist>
 PLIST
 
+# Each build has a new ad-hoc signature, so macOS treats it as a new app and the old
+# Accessibility entry no longer applies, even though its switch still shows on. Clear it so
+# the logger asks again on launch.
+tccutil reset Accessibility "$LABEL" >/dev/null 2>&1 || true
+
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "Installed to $DEST and started. It will launch at login."
 echo "Logs: $LOGDIR/YYYY-MM-DD.jsonl"

@@ -18,6 +18,28 @@ let it control Chrome or Brave (for tab URLs). It starts at login.
 
 Uninstall with `./uninstall.sh` (your logs are kept).
 
+### After a rebuild: allow Accessibility again
+
+Every build gets a new ad-hoc signature, so macOS treats it as a new app. The old
+ActivityLogger entry in System Settings › Privacy & Security › Accessibility can still show
+on, but it doesn't apply, and turning it off and on doesn't help. Window titles and Claude
+sessions then come out null, and the log's `logger_start` line says
+`"accessibility_granted":false`.
+
+`install.sh` clears the old entry itself. To do it by hand, clear the entry:
+
+```bash
+tccutil reset Accessibility com.julianmoncarz.activitylogger
+```
+
+Then restart the logger, and allow Accessibility when macOS asks:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/com.julianmoncarz.activitylogger
+```
+
+The restart's `logger_start` line should now say `"accessibility_granted":true`.
+
 ## Output
 
 Each line is a stretch of time where nothing changed: `start`, `end`, `duration_s`,
